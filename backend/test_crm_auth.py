@@ -37,7 +37,7 @@ class CrmAuthTest(unittest.TestCase):
         dsn = make_conninfo(TEST_DSN, options=f"-c search_path={schema}")
         cls.enterClassContext(patch.dict(os.environ, DATABASE_URL=dsn))
         with connect_db() as db:
-            for file in ("crm/local_erp.sql", "auth/schema.sql", "crm/schema.sql"):
+            for file in ("crm/local_erp.sql", "auth/schema.sql", "crm/schema.sql", "inventory/schema.sql"):
                 db.execute((Path(__file__).parent / "app" / file).read_text())
         cls.password = secrets.token_urlsafe(18)
         cls.password_hash = hash_password(cls.password)

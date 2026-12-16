@@ -26,8 +26,10 @@ def dashboard(db):
         ORDER BY DATE(created_at) DESC LIMIT 14
     """).fetchall()
     low = db.execute("""
-        SELECT p.name, i.stock_quantity, i.min_stock, i.target_stock
+        SELECT p.name, i.stock_quantity, i.min_stock, i.target_stock,
+               COALESCE(b.quantity, 0) AS incoming_quantity
         FROM inventory i JOIN products p ON p.id = i.product_id
+        LEFT JOIN stock_purchases b ON b.product_id = i.product_id AND b.received_at IS NULL
         WHERE i.stock_quantity <= i.min_stock ORDER BY i.stock_quantity, p.name
     """).fetchall()
     return {

@@ -98,13 +98,3 @@ export function CustomerProfile({ accessToken }: { accessToken: string }) {
     </section>
   );
 }
-
-export function OrderQueue({ accessToken }: { accessToken: string }) {
-  return (
-    <section className="hg-feature account-content">
-      <h1>Order processing queue</h1>
-      <Orders path="/erp/orders/queue" accessToken={accessToken} title="Orders awaiting fulfillment"
-        empty="There are no paid orders awaiting fulfillment." />
-    </section>
-  );
-}

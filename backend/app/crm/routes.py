@@ -58,10 +58,18 @@ def purchase_history(account: Annotated[Account, Depends(require_customer)], db:
 def order_queue(db: Database, response: Response):
     orders = db.execute(
         """
-        SELECT id, created_at, status, total_amount
-        FROM orders
-        WHERE payment_status = 'paid' AND status IN ('pending', 'processing')
-        ORDER BY created_at, id
+        SELECT o.id, o.created_at, o.status, o.total_amount, a.display_name AS customer_name,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'product_id', i.product_id, 'name', p.name,
+                       'quantity', i.quantity, 'unit_price', i.unit_price
+                   ) ORDER BY p.name, i.product_id)
+                   FROM order_items i JOIN products p ON p.id = i.product_id
+                   WHERE i.order_id = o.id
+               ), '[]'::jsonb) AS items
+        FROM orders o LEFT JOIN auth_accounts a ON a.id = o.customer_id
+        WHERE o.payment_status = 'paid' AND o.status IN ('pending', 'paid', 'processing', 'ready')
+        ORDER BY o.created_at, o.id
         """
     ).fetchall()
     response.headers["Cache-Control"] = "no-store"

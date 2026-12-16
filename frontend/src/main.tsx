@@ -2,7 +2,8 @@ import { ChartNoAxesCombined, ClipboardList, Dices, Gamepad2, LogIn, LogOut, Use
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LoginPage, type Role, type Session } from "./features/auth/LoginPage";
-import { CustomerProfile, OrderQueue } from "./features/crm/CrmPages";
+import { CustomerProfile } from "./features/crm/CrmPages";
+import { StaffWorkspace } from "./features/inventory/StaffWorkspace";
 import { GameFinder } from "./features/recommendations/GameFinder";
 import "@fontsource-variable/inter";
 import "./styles.css";
@@ -14,7 +15,7 @@ const Dashboard = lazy(() =>
 
 const rolePages = {
   customer: { id: "profile", label: "My account", icon: UserRound },
-  employee: { id: "orders", label: "Order queue", icon: ClipboardList },
+  employee: { id: "orders", label: "Staff workspace", icon: ClipboardList },
   manager: { id: "dashboard", label: "Manager dashboard", icon: ChartNoAxesCombined },
 } satisfies Record<Role, { id: string; label: string; icon: typeof UserRound }>;
 
@@ -87,7 +88,7 @@ function App() {
             window.location.hash = rolePages[nextSession.account.role].id;
           }} />}
           {session && view === "profile" && <CustomerProfile accessToken={session.access_token} />}
-          {session && view === "orders" && <OrderQueue accessToken={session.access_token} />}
+          {session?.account.role === "employee" && view === "orders" && <StaffWorkspace accessToken={session.access_token} />}
           {session && view === "dashboard" && <Dashboard accessToken={session.access_token} />}
         </Suspense>
       </main>
