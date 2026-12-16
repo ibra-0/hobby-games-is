@@ -4,12 +4,14 @@ import { createRoot } from "react-dom/client";
 import { GameFinder } from "./features/recommendations/GameFinder";
 import "@fontsource-variable/inter";
 import "./styles.css";
+import Shop from "./features/shop/Shop";
 
 const Dashboard = lazy(() =>
   import("./features/dashboard/Dashboard").then(({ Dashboard }) => ({ default: Dashboard })),
 );
 
 function currentView() {
+  if (window.location.hash === "#shop") return "shop";
   return window.location.hash === "#game-finder" ? "game-finder" : "dashboard";
 }
 
@@ -28,6 +30,7 @@ function App() {
         <div className="app-header-inner">
           <div className="app-brand"><Gamepad2 size={22} aria-hidden="true" /> Hobby Games</div>
           <nav className="app-nav" aria-label="Main navigation">
+            <a href="#shop" aria-current={view === "shop" ? "page" : undefined}>Shop</a>
             <a href="#dashboard" aria-current={view === "dashboard" ? "page" : undefined}>
               <ChartNoAxesCombined size={17} aria-hidden="true" /> Manager dashboard
             </a>
@@ -39,7 +42,7 @@ function App() {
       </header>
       <main className="app-main" id={view}>
         <Suspense fallback={<p className="hg-empty" role="status">Loading the dashboard…</p>}>
-          {view === "dashboard" ? <Dashboard /> : <GameFinder />}
+          {view === "shop" ? <Shop /> : view === "dashboard" ? <Dashboard /> : <GameFinder />}
         </Suspense>
       </main>
     </div>
