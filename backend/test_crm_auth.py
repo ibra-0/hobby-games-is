@@ -46,7 +46,7 @@ class CrmAuthTest(unittest.TestCase):
         self.client = self.enterContext(TestClient(app))
         self.users = {}
         with connect_db() as db:
-            db.execute("TRUNCATE auth_accounts, orders CASCADE")
+            db.execute("TRUNCATE auth_accounts, orders, products, inventory CASCADE")
             for name, role in (("customer", "customer"), ("other", "customer"),
                                ("employee", "employee"), ("manager", "manager")):
                 self.users[name] = uuid4()
@@ -122,6 +122,65 @@ class CrmAuthTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertEqual([order["id"] for order in response.json()], [str(expected)])
             self.assertEqual(self.profile(headers)["paid_order_count"], 1)
+
+    def test_erp_simultaneous_payment_and_retry(self):
+        product_id = uuid4()
+        with connect_db() as db:
+            db.execute(
+                "INSERT INTO products VALUES (%s, 'Final box', 'Strategy', 1234.56, 2, 4, 40, 'easy', '{}'::text[])",
+                (product_id,),
+            )
+            db.execute(
+                "INSERT INTO inventory (product_id, stock_quantity, min_stock, target_stock) VALUES (%s, 1, 1, 5)",
+                (product_id,),
+            )
+
+        buyer = self.login("customer")
+        other = self.login("other")
+        # Both customers qualify before checkout. The unsuccessful payment must
+        # leave their loyalty reward available for a later stocked order.
+        for name in ("customer", "other"):
+            for _ in range(2):
+                self.order(name, payment="paid", status="completed")
+
+        def create(headers):
+            checkout = {"id": str(uuid4()), "items": [{"product_id": str(product_id), "quantity": 1}]}
+            response = self.client.post("/api/orders", headers=headers, json=checkout)
+            self.assertEqual(response.status_code, 201, response.text)
+            self.assertEqual(response.json()["total_amount"], 1234.56)
+            retried = self.client.post("/api/orders", headers=headers, json=checkout)
+            self.assertEqual(retried.json(), response.json())
+            return f"/api/orders/{checkout['id']}"
+
+        buyer_order = create(buyer)
+        other_order = create(other)
+        self.assertEqual(self.client.get(buyer_order, headers=other).status_code, 404)
+        self.assertEqual(self.client.post(f"{buyer_order}/pay", headers=other).status_code, 404)
+
+        def pay(path, headers):
+            return self.client.post(f"{path}/pay", headers=headers)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = [pool.submit(pay, buyer_order, buyer), pool.submit(pay, other_order, other)]
+            first, second = [response.result(timeout=10) for response in responses]
+        self.assertCountEqual([first.status_code, second.status_code], [200, 409])
+
+        for response, path, headers in ((first, buyer_order, buyer), (second, other_order, other)):
+            if response.status_code == 200:
+                paid_order = response.json()
+                self.assertEqual(paid_order["discount_amount"], 123.46)
+                self.assertEqual(paid_order["total_amount"], 1111.10)
+                self.assertEqual(pay(path, headers).json(), paid_order)
+            else:
+                self.assertEqual(self.profile(headers)["reward"]["status"], "available")
+                pending = self.client.get(path, headers=headers).json()
+                self.assertEqual(pending["payment_status"], "pending")
+                self.assertEqual(pending["discount_amount"], 0)
+                cancelled = self.client.post(f"{path}/cancel", headers=headers).json()
+                self.assertEqual(cancelled["status"], "cancelled")
+
+        game = self.client.get(f"/api/products/{product_id}").json()
+        self.assertEqual((game["stock_quantity"], game["price"]), (0, 1234.56))
 
     def test_invalid_login_logout_expiry_and_account_deactivation(self):
         response = self.client.post("/api/auth/login", json={"email": "customer@example.test", "password": "wrong"})

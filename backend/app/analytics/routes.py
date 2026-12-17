@@ -2,13 +2,17 @@ from fastapi import APIRouter, Depends
 from app.recommendations.engine import Preferences, recommend
 
 
-def catalog(db):
-    rows = db.execute("""
-        SELECT p.id, p.name, p.category, p.price, p.min_players, p.max_players,
+def catalog(db, product_id=None):
+    query = """
+        SELECT p.id, p.name, p.category, CAST(p.price AS double precision) AS price,
+               p.min_players, p.max_players,
                p.play_time_minutes, p.difficulty, p.mechanics, i.stock_quantity
         FROM products p JOIN inventory i ON i.product_id = p.id
-        ORDER BY p.name
-    """)
+    """
+    if product_id is None:
+        rows = db.execute(query + " ORDER BY p.name, p.id")
+    else:
+        rows = db.execute(query + " WHERE p.id = %s", (product_id,))
     return [dict(row) for row in rows]
 
 
