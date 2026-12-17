@@ -1,14 +1,28 @@
-# BI and recommendation endpoints
+# Hobby Games API
 
-From the shared FastAPI application in backend, register the router once. The team auth module supplies require_manager, a dependency that verifies the bearer token and rejects users without the manager role. Supply DATABASE_URL through the server environment.
+FastAPI serves the shared PostgreSQL application at `app.crm.integration:app`. See `/docs` on the running server. Monetary amounts use KZT.
 
-```python
-from app.analytics.routes import build_router, postgres_db
+## Catalog and checkout
 
-app.include_router(build_router(postgres_db, require_manager))
+The public endpoints `GET /api/products` and `GET /api/products/{id}` return a list and a single game respectively. Each game includes a UUID, name, category, price, player limits, play time in minutes, difficulty, mechanics and current stock.
+
+The following requests require the customer role. The authenticated account owns each order. Access to another customer's order returns 404.
+
+| Request | Result |
+| --- | --- |
+| `POST /api/orders` | Create a pending order using a client-generated UUID and one line per product. The server reads prices and checks quantities. The same ID and cart return the existing order. A changed cart needs a new ID. |
+| `POST /api/orders/{id}/pay` | Test payment with an empty body. Applies the CRM reward, saves the receipt and deducts stock in one transaction. Repeating a paid order returns its current state. Insufficient stock returns 409 and rolls back the transaction. |
+| `POST /api/orders/{id}/cancel` | Cancel an unpaid order. A paid order returns 409. |
+| `GET /api/orders` | All of the customer's orders, newest first, including pending and cancelled orders. |
+| `GET /api/orders/{id}` | One order with its latest pickup status. |
+
+Example order request on a new demo database
+
+```json
+{"id":"c2807f03-c3cb-46b4-9af2-ba61abe9c3e0","items":[{"product_id":"00000000-0000-0000-0000-000000000001","quantity":1}]}
 ```
 
-The router reads PostgreSQL in a consistent read-only transaction. The demo server is a separate entry point and should never be mounted in the shared application. Keep the existing ERP products endpoint. Mount Dashboard in the manager area and GameFinder in the shop, passing accessToken and the shop's onSelectGame(id) callback to open a product. Import the feature styles with the shared application.
+Each order contains `id`, `created_at`, `status`, `payment_status`, `total_amount`, `discount_amount` and `items`. Each item has `product_id`, `name`, `quantity` and `unit_price`. A pending order has no stock reservation. Payment locks the customer and order and allocates products in stable ID order. See `backend/app/erp/routes.py`, `app/crm/checkout.py` and `app/inventory/fulfillment.py`.
 
 ## GET /api/dashboard
 
@@ -39,8 +53,6 @@ The service excludes the favorite, sold-out games and games outside the requeste
 
 ## Authentication and CRM
 
-The shared entry point is `app.crm.integration:app`. It mounts the authentication and CRM routers alongside the existing BI router. If the team uses another shared FastAPI entry point, include `app.auth.routes.router` and `app.crm.routes.router` there, and pass `app.auth.routes.require_manager` into `app.analytics.routes.build_router`. Register only one handler per route.
-
 All protected requests use `Authorization: Bearer <access_token>`. Missing, invalid, expired and revoked tokens return 401. Authenticated accounts with the wrong role receive 403. The roles are distinct. The API reads the account's current role on each protected request.
 
 | Method and path | Access | Request and response |
@@ -59,15 +71,7 @@ An `account` has `id` (UUID), `email`, `display_name` and `role` (`customer`, `e
 
 Apply `backend/app/auth/schema.sql` and `backend/app/crm/schema.sql` once through the shared database migration process. The CRM migration expects the existing ERP `orders` table to provide `id uuid` as its primary key, `customer_id uuid`, `created_at timestamptz`, `total_amount numeric` (two decimal places), and non-null `payment_status` and `status`. Match existing ERP customer IDs when provisioning customer accounts. Orders without a linked customer are excluded from customer profiles and history. Imported paid orders with a linked customer count toward qualification.
 
-Promotion assumption pending team confirmation. Two distinct paid, non-cancelled orders qualify a customer for the regular group and a **single 10% discount on the next eligible order**. The reward status is `locked`, `available`, `reserved` or `redeemed`. Eligibility is determined at quote creation. A positive discount rounded to two decimal places reserves the reward for one order. An existing quote keeps its original total and other orders priced while the reward is reserved use their normal price. An unpaid cancellation releases the reservation for the next eligible quote. After a successful redemption, refunds do not reissue the reward.
-
-### Checkout integration
-
-Trusted server-side checkout code calls the functions in `app.crm.checkout` using a psycopg connection with `dict_row` and an explicit read-committed transaction. The checkout service authenticates the customer and checks ownership before quoting a customer-requested order. These functions take locks in customer-then-order order. The caller should invoke them before separately locking or mutating an existing order.
-
-1. Save a pending ERP order with its authoritative subtotal in `total_amount`. Call `quote_order(db, order_id)` and commit the stored quote before initiating payment. Charge the returned `total_amount` in KZT. Send the order ID as the payment provider's checkout reference. Repeating the quote for that order returns the same subtotal, discount and total.
-2. Verify payment, order binding and the KZT amount. Call `app.inventory.fulfillment.settle_and_allocate(db, order_id, payment_id, amount)` with the order UUID, stable provider payment ID and the captured `Decimal` amount. This function calls `settle_verified_payment` internally, deducts all line quantities once and sets the order to `paid`. An identical retry returns false. A conflicting receipt or stock shortage raises `CheckoutConflict` and rolls back the allocation and receipt together. Checkout owns provider-side charge idempotency and refunds.
-3. For an unpaid cancellation or expired checkout, call `cancel_unpaid_order(db, order_id)` in the ERP cancellation transaction to release the reward. Quote and payment changes stay atomic with their corresponding order changes.
+Two distinct paid, non-cancelled orders qualify a customer for the regular group and a **single 10% discount on the next eligible order**. The reward status is `locked`, `available`, `reserved` or `redeemed`. Eligibility is determined at quote creation. A positive discount rounded to two decimal places reserves the reward for one order. An existing quote keeps its original total and other orders priced while the reward is reserved use their normal price. An unpaid cancellation releases the reservation for the next eligible quote. After a successful redemption, refunds do not reissue the reward.
 
 ## Staff operations
 
@@ -84,5 +88,3 @@ All endpoints below require the existing employee bearer token. Status changes a
 | `GET /api/suppliers` | Supplier names, email, phone, delivery days and game counts. |
 | `POST /api/inventory/reorder` | Send `product_id` (UUID) and `quantity` (current suggestion). Returns 201 with the purchase ID. A stale quantity, missing supplier or duplicate open shipment returns 409. This records a purchase already placed with a supplier. |
 | `POST /api/inventory/reorder/{purchase_id}/receive` | No request body. Adds the incoming quantity to current stock and records receipt time. Repeating the request returns the original receipt without another stock increase. |
-
-The shop team should save order lines in PostgreSQL before quoting and use the payment helper above once per verified payment. The local `app.inventory.demo sale` command demonstrates this integration with a fictional transaction. The customer can follow it through `GET /api/crm/me/orders`.

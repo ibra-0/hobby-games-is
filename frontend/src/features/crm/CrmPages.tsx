@@ -48,7 +48,7 @@ function Orders({ path, accessToken, title, empty, showDiscount = false }: {
             <tbody>
               {resource.data.map((order) => (
                 <tr key={order.id}>
-                  <th scope="row">{order.id}</th>
+                  <th scope="row" title={order.id}>#{order.id.slice(-8).toUpperCase()}</th>
                   <td><time dateTime={order.created_at}>{orderDate.format(new Date(order.created_at))}</time></td>
                   <td className="account-order-status">{order.status}</td>
                   {showDiscount && <td>{formatMoney(order.discount_amount ?? 0)}</td>}
