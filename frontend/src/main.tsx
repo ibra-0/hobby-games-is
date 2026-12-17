@@ -1,4 +1,5 @@
-import { ChartNoAxesCombined, ClipboardList, Dices, Gamepad2, LogIn, LogOut, UserRound } from "lucide-react";
+import { ChartNoAxesCombined, ClipboardList, Dices, Gamepad2, LogIn, LogOut, Store, UserRound } from "lucide-react";
+import Shop from "./features/shop/Shop";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LoginPage, type Role, type Session } from "./features/auth/LoginPage";
@@ -25,7 +26,10 @@ function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [sessionError, setSessionError] = useState("");
   const rolePage = session ? rolePages[session.account.role] : undefined;
-  const view = hash === "#game-finder" ? "game-finder" : (rolePage?.id ?? "login");
+  const customer = session?.account.role === "customer";
+  const view = hash === "#game-finder" ? "game-finder"
+    : customer && hash !== "#profile" ? "shop" : (rolePage?.id ?? "login");
+  const gameId = hash.startsWith("#shop/game/") ? hash.slice(11) : "";
 
   useEffect(() => {
     const updateHash = () => setHash(window.location.hash);
@@ -59,6 +63,9 @@ function App() {
         <div className="app-header-inner">
           <div className="app-brand"><Gamepad2 size={22} aria-hidden="true" /> Hobby Games</div>
           <nav className="app-nav" aria-label="Main navigation">
+            {customer && <a href="#shop" aria-current={view === "shop" ? "page" : undefined}>
+              <Store size={17} aria-hidden="true" /> Shop
+            </a>}
             {rolePage && RoleIcon && (
               <a href={`#${rolePage.id}`} aria-current={view === rolePage.id ? "page" : undefined}>
                 <RoleIcon size={17} aria-hidden="true" /> {rolePage.label}
@@ -82,10 +89,15 @@ function App() {
       <main className="app-main" id={view}>
         {sessionError && <p className="hg-feature hg-error account-session-error" role="alert">{sessionError}</p>}
         <Suspense fallback={<p className="hg-empty" role="status">Loading…</p>}>
-          {view === "game-finder" && <GameFinder accessToken={session?.access_token} />}
+          {view === "game-finder" && <GameFinder accessToken={session?.access_token}
+            onSelectGame={customer ? (id) => { window.location.hash = "shop/game/" + id; } : undefined} />}
+          {customer && <div hidden={view !== "shop"}>
+            <Shop accessToken={session.access_token} active={view === "shop"} gameId={gameId}
+              tab={hash === "#shop/cart" ? "Cart" : hash === "#shop/orders" ? "Orders" : "Catalog"} />
+          </div>}
           {view === "login" && <LoginPage onLogin={(nextSession) => {
             setSession(nextSession);
-            window.location.hash = rolePages[nextSession.account.role].id;
+            window.location.hash = nextSession.account.role === "customer" ? "shop" : rolePages[nextSession.account.role].id;
           }} />}
           {session && view === "profile" && <CustomerProfile accessToken={session.access_token} />}
           {session?.account.role === "employee" && view === "orders" && <StaffWorkspace accessToken={session.access_token} />}
