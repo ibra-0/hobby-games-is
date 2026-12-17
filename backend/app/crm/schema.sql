@@ -6,6 +6,7 @@ CREATE TABLE crm_checkout_quotes (
 
 CREATE TABLE crm_loyalty (
     customer_id uuid PRIMARY KEY REFERENCES auth_accounts (id),
+    -- Legacy promotion fields. Regular customer discounts only check membership.
     reward_order_id uuid UNIQUE REFERENCES crm_checkout_quotes (order_id),
     redeemed boolean NOT NULL DEFAULT false,
     CHECK (NOT redeemed OR reward_order_id IS NOT NULL)

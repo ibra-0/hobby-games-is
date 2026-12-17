@@ -16,19 +16,14 @@ def profile(account: Annotated[Account, Depends(require_customer)], db: Database
         f"""
         SELECT
             (SELECT count(*) FROM orders WHERE customer_id = %s AND {PAID_ORDERS}) AS paid_count,
-            l.customer_id, l.reward_order_id, l.redeemed
+            l.customer_id
         FROM auth_accounts a LEFT JOIN crm_loyalty l ON l.customer_id = a.id
         WHERE a.id = %s
         """,
         (account.id, account.id),
     ).fetchone()
     regular = state["customer_id"] is not None or state["paid_count"] >= 2
-    if state["redeemed"]:
-        reward_status = "redeemed"
-    elif state["reward_order_id"]:
-        reward_status = "reserved"
-    else:
-        reward_status = "available" if regular else "locked"
+    reward_status = "available" if regular else "locked"
     response.headers["Cache-Control"] = "no-store"
     return {
         "account": account,

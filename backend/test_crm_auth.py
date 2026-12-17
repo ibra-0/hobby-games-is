@@ -201,7 +201,7 @@ class CrmAuthTest(unittest.TestCase):
             db.execute("UPDATE auth_accounts SET is_active = false WHERE id = %s", (self.users["customer"],))
         self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
 
-    def test_reward_applies_once_after_two_successful_payments(self):
+    def test_discount_applies_to_every_order_after_two_successful_payments(self):
         headers = self.login("customer")
         for count in (1, 2):
             order_id = self.order()
@@ -217,20 +217,29 @@ class CrmAuthTest(unittest.TestCase):
         quote = self.quote(third)
         self.assertEqual(quote.discount_amount, 100)
         self.assertEqual(self.quote(third), quote)
-        self.assertEqual(self.profile(headers)["reward"]["status"], "reserved")
+        self.assertEqual(self.profile(headers)["reward"]["status"], "available")
         with self.assertRaises(CheckoutConflict):
             self.settle(third)
         self.assertTrue(self.settle(third, quote.total_amount))
         self.assertFalse(self.settle(third, quote.total_amount))
         profile = self.profile(headers)
-        self.assertEqual(profile["reward"]["status"], "redeemed")
+        self.assertEqual(profile["reward"]["status"], "available")
         self.assertEqual(profile["paid_order_count"], 3)
-        self.assertEqual(self.quote(self.order()).discount_amount, 0)
+        # An existing account that used the old one-time offer still qualifies.
+        with connect_db() as db:
+            db.execute(
+                "UPDATE crm_loyalty SET redeemed = true, reward_order_id = %s WHERE customer_id = %s",
+                (third, self.users["customer"]),
+            )
+        self.assertEqual(self.profile(headers)["reward"]["status"], "available")
+        fourth = self.order()
+        self.assertEqual(self.quote(fourth).discount_amount, 100)
+        self.assertTrue(self.settle(fourth, Decimal("900")))
         history = self.client.get("/api/crm/me/orders", headers=headers).json()
         discounted = next(order for order in history if order["id"] == str(third))
         self.assertEqual((discounted["total_amount"], discounted["discount_amount"]), (900, 100))
         manager = self.client.get("/api/dashboard", headers=self.login("manager")).json()
-        self.assertEqual(manager["total_revenue"], 2900)
+        self.assertEqual(manager["total_revenue"], 3800)
 
     def test_concurrent_quotes_and_payment_retries(self):
         for _ in range(2):
@@ -238,15 +247,14 @@ class CrmAuthTest(unittest.TestCase):
         orders = [self.order(), self.order()]
         with ThreadPoolExecutor(max_workers=2) as pool:
             quotes = list(pool.map(self.quote, orders))
-            self.assertEqual(sorted(quote.total_amount for quote in quotes), [900, 1000])
-            discounted_index = next(index for index, quote in enumerate(quotes) if quote.discount_amount)
-            discounted_order = orders[discounted_index]
+            self.assertEqual([quote.total_amount for quote in quotes], [900, 900])
+            discounted_order = orders[0]
             results = list(pool.map(lambda _: self.settle(discounted_order, Decimal("900")), range(2)))
         self.assertCountEqual(results, [True, False])
         with self.assertRaises(CheckoutConflict):
-            self.settle(orders[1 - discounted_index], payment_id=f"test:{discounted_order}")
+            self.settle(orders[1], Decimal("900"), payment_id=f"test:{discounted_order}")
 
-    def test_cancellation_releases_reward(self):
+    def test_cancellation_keeps_regular_discount_available(self):
         for _ in range(2):
             self.order(payment="paid")
         headers = self.login("customer")

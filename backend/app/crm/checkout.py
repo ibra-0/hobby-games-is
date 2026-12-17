@@ -60,7 +60,7 @@ def _qualify(db: Connection, customer_id: UUID) -> None:
 
 
 def quote_order(db: Connection, order_id: UUID) -> CheckoutQuote:
-    """Freeze the ERP subtotal and reserve any available reward before charging."""
+    """Freeze the ERP subtotal and apply the regular customer discount before charging."""
     order = _lock_customer_order(db, order_id)
     if order["status"] == "cancelled":
         raise CheckoutConflict("A cancelled order cannot be quoted.")
@@ -78,13 +78,13 @@ def quote_order(db: Connection, order_id: UUID) -> CheckoutQuote:
 
     customer_id = order["customer_id"]
     _qualify(db, customer_id)
-    reward = db.execute(
-        "SELECT reward_order_id, redeemed FROM crm_loyalty WHERE customer_id = %s",
+    membership = db.execute(
+        "SELECT 1 FROM crm_loyalty WHERE customer_id = %s",
         (customer_id,),
     ).fetchone()
     subtotal = Decimal(order["total_amount"])
     discount = Decimal("0.00")
-    if reward and not reward["redeemed"] and reward["reward_order_id"] is None:
+    if membership is not None:
         discount = (subtotal * DISCOUNT_PERCENT / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     quote = CheckoutQuote(subtotal, discount)
     db.execute(
@@ -92,16 +92,12 @@ def quote_order(db: Connection, order_id: UUID) -> CheckoutQuote:
         (order_id, subtotal, discount),
     )
     if discount > 0:
-        db.execute(
-            "UPDATE crm_loyalty SET reward_order_id = %s WHERE customer_id = %s",
-            (order_id, customer_id),
-        )
         db.execute("UPDATE orders SET total_amount = %s WHERE id = %s", (quote.total_amount, order_id))
     return quote
 
 
 def settle_verified_payment(db: Connection, order_id: UUID, payment_id: str, amount: Decimal) -> bool:
-    """Apply a provider-verified payment once and qualify or redeem the reward."""
+    """Apply a provider-verified payment once and update regular customer membership."""
     order = _lock_customer_order(db, order_id)
     if not payment_id or len(payment_id) > 255:
         raise CheckoutConflict("A stable provider payment ID is required.")
@@ -140,18 +136,13 @@ def settle_verified_payment(db: Connection, order_id: UUID, payment_id: str, amo
     if receipt is None:
         raise CheckoutConflict("Payment ID is already assigned to an order.")
     db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = %s", (order_id,))
-    db.execute("UPDATE crm_loyalty SET redeemed = true WHERE reward_order_id = %s", (order_id,))
     _qualify(db, order["customer_id"])
     return True
 
 
 def cancel_unpaid_order(db: Connection, order_id: UUID) -> None:
-    """Cancel the order and release its reward reservation in the same transaction."""
+    """Cancel an unpaid order."""
     order = _lock_customer_order(db, order_id)
     if order["payment_status"] == "paid":
         raise CheckoutConflict("A paid order requires the ERP refund workflow.")
     db.execute("UPDATE orders SET status = 'cancelled' WHERE id = %s", (order_id,))
-    db.execute(
-        "UPDATE crm_loyalty SET reward_order_id = NULL WHERE reward_order_id = %s AND NOT redeemed",
-        (order_id,),
-    )

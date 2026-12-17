@@ -13,7 +13,7 @@ type Profile = {
   account: { display_name: string; email: string };
   paid_order_count: number;
   customer_group: "new" | "regular";
-  reward: { percent: number; status: "locked" | "available" | "reserved" | "redeemed" };
+  reward: { percent: number; status: "locked" | "available" };
 };
 
 const orderDate = new Intl.DateTimeFormat("en-KZ", { dateStyle: "medium", timeZone: "Asia/Almaty" });
@@ -65,10 +65,8 @@ function Orders({ path, accessToken, title, empty, showDiscount = false }: {
 
 function rewardMessage(reward: Profile["reward"]) {
   switch (reward.status) {
-    case "locked": return `Earn ${reward.percent}% off after two paid orders.`;
-    case "available": return `${reward.percent}% off your next eligible order.`;
-    case "reserved": return `${reward.percent}% off is reserved for an order awaiting payment.`;
-    case "redeemed": return `Your ${reward.percent}% discount has been used.`;
+    case "locked": return `Pay for two orders to get ${reward.percent}% off all future orders.`;
+    case "available": return `${reward.percent}% off every order, applied automatically.`;
   }
 }
 

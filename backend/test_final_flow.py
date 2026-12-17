@@ -106,9 +106,9 @@ class FinalFlowTest(unittest.TestCase):
         for _ in range(2):
             self.call(staff, reorder + "/" + shipment["id"] + "/receive", "POST")
         self.assertEqual((stock(), dashboard()[-1]), (8, 3))
-        for discount in (699, 0):
+        for _ in range(2):
             next_order = self.call(customer, "/orders", "POST", {"id": str(uuid4()), "items": [line]}, 201)
             sale = self.call(customer, "/orders/" + next_order["id"] + "/pay", "POST")
-            self.assertEqual((sale["discount_amount"], sale["total_amount"]), (discount, 6990 - discount))
-        self.assertEqual(dashboard()[:2], (302571, 23))
-        self.assertEqual(self.call(customer, "/crm/me")["reward"]["status"], "redeemed")
+            self.assertEqual((sale["discount_amount"], sale["total_amount"]), (699, 6291))
+        self.assertEqual(dashboard()[:2], (301872, 23))
+        self.assertEqual(self.call(customer, "/crm/me")["reward"]["status"], "available")
