@@ -27,7 +27,7 @@ Each `sh demo.sh` builds the frontend and starts a new private PostgreSQL instan
 
 1. On the customer tab, choose Carcassonne as a favorite in **Game finder**. Four players, 45 minutes and ₸15,000 put Azul first. In **Shop**, buy one Carcassonne using **Cart → Pay (test)**. Copy the short reference.
 2. Refresh employee **Orders**, find the reference and select **Start packing → Mark ready**. Inventory shows two boxes and suggests six more from Steppe Games.
-3. Refresh customer **Orders**. Check **Ready for pickup** and the single 10% reward in **My account** after the second paid order.
+3. Refresh customer **Orders**. Check **Ready for pickup** and the 10% discount on all future orders in **My account** after the second paid order.
 4. Refresh the manager dashboard. Revenue moves from ₸282,300 to ₸289,290. Paid orders rise from 20 to 21 and low-stock products from 3 to 4. Then mark the order picked up, record the reorder and receive six boxes. Stock reaches eight.
 
 [10-minute defense](docs/DEFENSE.md) · [Team contributions](output/pdf/Team-contributions.pdf) · [API contract](API_CONTRACT.md)

@@ -71,7 +71,7 @@ An `account` has `id` (UUID), `email`, `display_name` and `role` (`customer`, `e
 
 Apply `backend/app/auth/schema.sql` and `backend/app/crm/schema.sql` once through the shared database migration process. The CRM migration expects the existing ERP `orders` table to provide `id uuid` as its primary key, `customer_id uuid`, `created_at timestamptz`, `total_amount numeric` (two decimal places), and non-null `payment_status` and `status`. Match existing ERP customer IDs when provisioning customer accounts. Orders without a linked customer are excluded from customer profiles and history. Imported paid orders with a linked customer count toward qualification.
 
-Two distinct paid, non-cancelled orders qualify a customer for the regular group and a **single 10% discount on the next eligible order**. The reward status is `locked`, `available`, `reserved` or `redeemed`. Eligibility is determined at quote creation. A positive discount rounded to two decimal places reserves the reward for one order. An existing quote keeps its original total and other orders priced while the reward is reserved use their normal price. An unpaid cancellation releases the reservation for the next eligible quote. After a successful redemption, refunds do not reissue the reward.
+Two distinct paid, non-cancelled orders qualify a customer for the regular group. Every order quoted after qualification automatically receives **10% off**. The discount is rounded to two decimal places. The reward status is `locked` for new customers and `available` for regular customers. Existing quotes retain their original totals. Customers who used the former one-time promotion also qualify for the ongoing discount.
 
 ## Staff operations
 
