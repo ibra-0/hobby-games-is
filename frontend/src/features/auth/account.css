@@ -1,0 +1,74 @@
+.account-login,
+.account-content {
+  --account-primary: #e63946;
+}
+
+.account-login {
+  max-width: 28rem;
+  margin-inline: auto;
+}
+
+.account-login .hg-primary {
+  background: var(--account-primary);
+  color: #1d2533;
+}
+
+.account-login .hg-primary:hover:not(:disabled) {
+  background: #fa6873;
+}
+
+.account-login :is(.hg-button, input),
+.account-content .hg-button {
+  border-radius: 12px;
+}
+
+.account-content {
+  display: grid;
+  gap: 1rem;
+}
+
+.account-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.account-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.account-summary dt {
+  margin-bottom: .25rem;
+  color: var(--hg-muted);
+  font-size: .875rem;
+}
+
+.account-summary dd {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.account-table-wrap {
+  overflow-x: auto;
+}
+
+.account-order-status {
+  text-transform: capitalize;
+}
+
+.app-nav .account-logout {
+  color: #fff;
+}
+
+.app-nav .account-logout:focus-visible {
+  outline-color: #c1daff;
+}
+
+.account-session-error {
+  margin-bottom: 1rem;
+}

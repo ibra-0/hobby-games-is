@@ -17,7 +17,7 @@ interface DashboardData {
   average_order_value: number;
   low_stock_products: number;
   sales: { date: string; revenue: number }[];
-  low_stock: { name: string; stock_quantity: number; min_stock: number; target_stock: number }[];
+  low_stock: { name: string; stock_quantity: number; min_stock: number; target_stock: number; incoming_quantity?: number }[];
 }
 
 const shortDate = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -89,7 +89,7 @@ function StockWatch({ stock }: { stock: DashboardData["low_stock"] }) {
               <tr>
                 <th scope="col">Game</th>
                 <th scope="col">In stock</th>
-                <th scope="col">Reorder</th>
+                <th scope="col">Replenishment</th>
               </tr>
             </thead>
             <tbody>
@@ -97,7 +97,9 @@ function StockWatch({ stock }: { stock: DashboardData["low_stock"] }) {
                 <tr key={item.name}>
                   <th scope="row">{item.name}</th>
                   <td><span className="stock-count">{item.stock_quantity}</span></td>
-                  <td>{Math.max(0, item.target_stock - item.stock_quantity)}</td>
+                  <td>{item.incoming_quantity
+                    ? `${item.incoming_quantity} incoming`
+                    : `Order ${Math.max(0, item.target_stock - item.stock_quantity)}`}</td>
                 </tr>
               ))}
             </tbody>

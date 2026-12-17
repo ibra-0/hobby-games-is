@@ -1,14 +1,28 @@
-# BI and recommendation endpoints
+# Hobby Games API
 
-From the shared FastAPI application in backend, register the router once. The team auth module supplies require_manager, a dependency that verifies the bearer token and rejects users without the manager role. Supply DATABASE_URL through the server environment.
+FastAPI serves the shared PostgreSQL application at `app.crm.integration:app`. See `/docs` on the running server. Monetary amounts use KZT.
 
-```python
-from app.analytics.routes import build_router, postgres_db
+## Catalog and checkout
 
-app.include_router(build_router(postgres_db, require_manager))
+The public endpoints `GET /api/products` and `GET /api/products/{id}` return a list and a single game respectively. Each game includes a UUID, name, category, price, player limits, play time in minutes, difficulty, mechanics and current stock.
+
+The following requests require the customer role. The authenticated account owns each order. Access to another customer's order returns 404.
+
+| Request | Result |
+| --- | --- |
+| `POST /api/orders` | Create a pending order using a client-generated UUID and one line per product. The server reads prices and checks quantities. The same ID and cart return the existing order. A changed cart needs a new ID. |
+| `POST /api/orders/{id}/pay` | Test payment with an empty body. Applies the CRM reward, saves the receipt and deducts stock in one transaction. Repeating a paid order returns its current state. Insufficient stock returns 409 and rolls back the transaction. |
+| `POST /api/orders/{id}/cancel` | Cancel an unpaid order. A paid order returns 409. |
+| `GET /api/orders` | All of the customer's orders, newest first, including pending and cancelled orders. |
+| `GET /api/orders/{id}` | One order with its latest pickup status. |
+
+Example order request on a new demo database
+
+```json
+{"id":"c2807f03-c3cb-46b4-9af2-ba61abe9c3e0","items":[{"product_id":"00000000-0000-0000-0000-000000000001","quantity":1}]}
 ```
 
-The router reads PostgreSQL in a consistent read-only transaction. The demo server is a separate entry point and should never be mounted in the shared application. Keep the existing ERP products endpoint. Mount Dashboard in the manager area and GameFinder in the shop, passing accessToken and the shop's onSelectGame(id) callback to open a product. Import the feature styles with the shared application.
+Each order contains `id`, `created_at`, `status`, `payment_status`, `total_amount`, `discount_amount` and `items`. Each item has `product_id`, `name`, `quantity` and `unit_price`. A pending order has no stock reservation. Payment locks the customer and order and allocates products in stable ID order. See `backend/app/erp/routes.py`, `app/crm/checkout.py` and `app/inventory/fulfillment.py`.
 
 ## GET /api/dashboard
 
@@ -21,7 +35,7 @@ Manager only. The sums use orders.total_amount in KZT after discounts, with paym
   "average_order_value": 12990,
   "low_stock_products": 1,
   "sales": [{"date":"2026-12-16","revenue":12990}],
-  "low_stock": [{"name":"Azul","stock_quantity":2,"min_stock":2,"target_stock":8}]
+  "low_stock": [{"name":"Azul","stock_quantity":2,"min_stock":2,"target_stock":8,"incoming_quantity":0}]
 }
 ```
 
@@ -36,3 +50,41 @@ The shop supplies GET /api/products as an array with id (UUID), name, category, 
 Players and minutes are positive integers. Budget is nonnegative. Difficulty is null, easy, medium or hard. Invalid inputs return 422. A valid search returns zero to three games with the catalog fields plus min_players, max_players, play_time_minutes, difficulty, mechanics and reason.
 
 The service excludes the favorite, sold-out games and games outside the requested constraints. It uses scikit-learn DictVectorizer and cosine similarity over category, difficulty and mechanics (PostgreSQL text array). Without a favorite it compares time use, player capacity and savings to the requested profile. Ties favor lower prices, then alphabetical order. An empty list lets the shop suggest relaxing the limits.
+
+## Authentication and CRM
+
+All protected requests use `Authorization: Bearer <access_token>`. Missing, invalid, expired and revoked tokens return 401. Authenticated accounts with the wrong role receive 403. The roles are distinct. The API reads the account's current role on each protected request.
+
+| Method and path | Access | Request and response |
+| --- | --- | --- |
+| `POST /api/auth/login` | Public | JSON with `email` and `password`. Returns `access_token`, `token_type` (bearer) and `account`. Invalid credentials return 401. Malformed input returns 422. |
+| `GET /api/auth/me` | All roles | Returns the current `account`. |
+| `POST /api/auth/logout` | Session holder | Revokes the presented session and returns 204. Retrying returns 204. |
+| `GET /api/crm/me` | Customer | Returns `account`, `paid_order_count`, `customer_group` (`new` or `regular`) and `reward` with `percent` and `status`. |
+| `GET /api/crm/me/orders` | Customer | Returns the signed-in customer's paid, non-cancelled orders, newest first. Each row includes `id`, `created_at`, `status`, `total_amount` and `discount_amount`. |
+| `GET /api/erp/orders/queue` | Employee | Returns active paid orders, oldest first. Each row includes `id`, `created_at`, `status`, `total_amount`, `customer_name` and `items` with product IDs, names, quantities and unit prices. |
+| `GET /api/dashboard` | Manager | Returns the existing BI payload described above. |
+
+An `account` has `id` (UUID), `email`, `display_name` and `role` (`customer`, `employee` or `manager`). The API derives customer ownership from the authenticated account UUID. Order IDs are UUIDs, dates are ISO 8601 timestamps, and amounts are JSON numbers in KZT. The ERP's final charge is the amount used in purchase history and BI. The SPA holds the bearer token in memory and asks the user to sign in again after a full page reload. Sessions expire after eight hours. In the deployed environment, serve the SPA and API over HTTPS, rate-limit the login endpoint at ingress and periodically delete expired rows from `auth_sessions`.
+
+### ERP schema and promotion
+
+Apply `backend/app/auth/schema.sql` and `backend/app/crm/schema.sql` once through the shared database migration process. The CRM migration expects the existing ERP `orders` table to provide `id uuid` as its primary key, `customer_id uuid`, `created_at timestamptz`, `total_amount numeric` (two decimal places), and non-null `payment_status` and `status`. Match existing ERP customer IDs when provisioning customer accounts. Orders without a linked customer are excluded from customer profiles and history. Imported paid orders with a linked customer count toward qualification.
+
+Two distinct paid, non-cancelled orders qualify a customer for the regular group and a **single 10% discount on the next eligible order**. The reward status is `locked`, `available`, `reserved` or `redeemed`. Eligibility is determined at quote creation. A positive discount rounded to two decimal places reserves the reward for one order. An existing quote keeps its original total and other orders priced while the reward is reserved use their normal price. An unpaid cancellation releases the reservation for the next eligible quote. After a successful redemption, refunds do not reissue the reward.
+
+## Staff operations
+
+Apply `backend/app/inventory/schema.sql` after the ERP, auth and CRM tables, including when upgrading a local CRM database. It expects one inventory row per product with a unique `product_id`, `stock_quantity`, `min_stock` and `target_stock`. It creates missing suppliers, order lines and purchase records, then links products to suppliers. Populate `products.supplier_id` for games that can be reordered. The shared API mounts `app.inventory.routes.router` once.
+
+All endpoints below require the existing employee bearer token. Status changes and deliveries affect the same rows used by customer history, recommendations and BI. Refresh each screen to see changes.
+
+| Request | Result |
+| --- | --- |
+| `PATCH /api/orders/{id}/status` | Send `{"status":"processing"}`, then `ready`, then `completed`. Both `paid` and legacy `pending` are initial stages when payment is paid. Repeating the current stage succeeds. Skipping or reversing stages and fulfilling unpaid orders return 409. |
+| `GET /api/inventory` | Stock by game, supplier, lead time, thresholds, low-stock flag and any open shipment. |
+| `GET /api/inventory/low-stock` | Includes all items at or below the threshold, including items awaiting delivery. |
+| `GET /api/inventory/reorder` | Low items with a positive gap to target and no open shipment. The quantity is target minus actual stock. A missing supplier must be assigned before recording a purchase. |
+| `GET /api/suppliers` | Supplier names, email, phone, delivery days and game counts. |
+| `POST /api/inventory/reorder` | Send `product_id` (UUID) and `quantity` (current suggestion). Returns 201 with the purchase ID. A stale quantity, missing supplier or duplicate open shipment returns 409. This records a purchase already placed with a supplier. |
+| `POST /api/inventory/reorder/{purchase_id}/receive` | No request body. Adds the incoming quantity to current stock and records receipt time. Repeating the request returns the original receipt without another stock increase. |
